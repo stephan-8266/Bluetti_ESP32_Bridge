@@ -10,8 +10,9 @@ Parametrisches OpenSCAD-Modell (`ibm_xt.scad`), STLs in `stl/`.
 |---|---|---|
 | Case IBM 5160 | 500 × 140 × 410 mm | 125 × 35 × 102,5 mm |
 | Monitor IBM 5151 | 380 × 280 × 350 mm | 95 × 70 × 87,5 mm |
-| Rahmenausschnitt Monitor | 296 × 213 mm | 74 × 53,3 mm |
-| Bildröhre (dunkle Fläche) | 242 × 190 mm | 60,5 × 47,5 mm |
+| Rahmen links/rechts, oben, unten | 33, 29, 20 mm | 8,3, 7,3, 5 mm |
+| Rahmenausschnitt Monitor | 314 × 231 mm | 78,5 × 57,8 mm |
+| Bildröhre (dunkle Fläche) | 254 × 187 mm | 63,5 × 46,8 mm |
 | Laufwerksschacht 5,25" | 146 × 82,5 mm | 36,5 × 20,6 mm |
 
 Außenmaße: Herstellerangaben (Quellen unten).

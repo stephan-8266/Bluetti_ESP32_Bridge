@@ -6,8 +6,8 @@
 //  Originalmasse (mm), Quellen siehe README:
 //    IBM 5160 System Unit : 500 B x 140 H x 410 T
 //    IBM 5151 Monitor     : 380 B x 280 H x 350 T
-//  Frontaufteilung Monitor/Case: aus Foto vermessen (Breite 380 / 500 mm als
-//  Referenz), Werte unten in Originalmillimetern.
+//  Frontaufteilung Monitor/Case: aus Foto vermessen (Rahmenbreite und -hoehe
+//  380 x 280 mm als Referenz), Werte unten in Originalmillimetern.
 //
 //  part = "assembly" | "monitor_bezel" | "monitor_panel" | "monitor_housing"
 //       | "monitor_crt" | "monitor_knobs" | "case_body" | "case_bottom"
@@ -32,17 +32,19 @@ lcd_clear    = 0.3;
 
 // ------------------------------------------------- Monitor (Original-mm) ----
 R_MW = 380; R_MH = 280; R_MD = 350;
-R_side   = 42;    // Rahmenbreite links/rechts
-R_top    = 25;    // Rahmen oben
-R_bot    = 42;    // Rahmen unten
-R_crt_w  = 242;   // dunkle Bildroehrenflaeche
-R_crt_h  = 190;
-R_crt_dx = -19.5; // Mitte Bildroehre zu Mitte Rahmenausschnitt
+R_side   = 33;    // Rahmenbreite links/rechts
+R_top    = 29;    // Rahmen oben
+R_bot    = 20;    // Rahmen unten
+R_crt_w  = 254;   // dunkle Bildroehrenflaeche
+R_crt_h  = 187;
+R_crt_dx = -21.5; // Mitte Bildroehre zu Mitte Rahmenausschnitt (X)
+R_crt_dz = 7;     // dto. (Z, + = oben)
 R_crt_r  = 20;
-R_strip  = 36;    // Bedienstreifen rechts
+R_strip  = 37.5;  // Bedienstreifen rechts
 R_knob_d = 14.6;
-R_knob_z = [0.9, -20.8, -42.6];  // Regler, Z zur Ausschnittmitte
-R_badge_z = 74;
+R_knob_z = [-7.3, -34.6, -59.8]; // Regler, Z zur Ausschnittmitte
+R_led_z  = 9.4;
+R_badge_z = 72;
 R_corner = 30;    // Eckradius Rahmen
 R_FD     = 120;   // gerader Teil des Gehaeuses (Verjuengung nach Foto angenaehert)
 
@@ -51,7 +53,7 @@ op_w = S(R_MW - 2*R_side);
 op_h = S(R_MH - R_top - R_bot);
 op_z = S(R_bot) + op_h/2;
 crt_w = S(R_crt_w); crt_h = S(R_crt_h);
-crt_x = S(R_crt_dx); crt_z = op_z;
+crt_x = S(R_crt_dx); crt_z = op_z + S(R_crt_dz);
 M_BW = M_W * 0.72;
 M_BH = M_H * 0.80;
 
@@ -137,7 +139,7 @@ module monitor_panel() {
             translate([kx, rec_d - 1, op_z + S(z)]) rotate([-90, 0, 0]) cylinder(d = S(R_knob_d) + 0.2, h = panel_t + 2);
         // Typenschild + Kontrollleuchte (vertieft)
         cbox(3.5, 4, 0.5, kx, op_z + S(R_badge_z), rec_d - e);
-        translate([kx, rec_d - e, op_z + S(18.5)]) rotate([-90, 0, 0]) cylinder(d = 1.2, h = 0.4);
+        translate([kx, rec_d - e, op_z + S(R_led_z)]) rotate([-90, 0, 0]) cylinder(d = 1.2, h = 0.4);
     }
 }
 
