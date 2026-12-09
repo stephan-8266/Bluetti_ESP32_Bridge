@@ -1,174 +1,227 @@
 // ============================================================================
-//  Massstabsmodell IBM PC/XT 5160 (Case) + IBM 5151 (Monitor)
+//  Massstabsmodell IBM PC/XT 5160 (Case) + IBM 5151 (Monitor), 1:4
 //  fuer ein 2.4" TFT 320x240 (z.B. ILI9341 SPI-Modul MSP2402) + ESP32 im Case.
+//  Zweifarbig: weiss (Gehaeuse) + schwarz (Bildroehre, Regler, Laufwerke).
 //
-//  Originalmasse (mm):
+//  Originalmasse (mm), Quellen siehe README:
 //    IBM 5160 System Unit : 500 B x 140 H x 410 T
-//    IBM 5151 Monitor     : 380 B x 280 H x 350 T, Bildroehre 11.5" (4:3)
-//  Massstab 1:4.5 = groesster Massstab, bei dem die Displayplatine (77.2 mm)
-//  noch in den Monitor passt.
+//    IBM 5151 Monitor     : 380 B x 280 H x 350 T
+//  Frontaufteilung Monitor/Case: aus Foto vermessen (Breite 380 / 500 mm als
+//  Referenz), Werte unten in Originalmillimetern.
 //
-//  Teile (Variable "part" setzen oder -D part=\"...\"):
-//    "assembly"        - Gesamtansicht (nicht drucken)
-//    "monitor_front"   - Frontplatte mit Bildfenster, Front nach unten drucken
-//    "monitor_housing" - Monitorgehaeuse, Rueckseite nach unten drucken
-//    "case_body"       - Case, Deckel nach unten drucken
-//    "case_bottom"     - Bodenplatte
+//  part = "assembly" | "monitor_bezel" | "monitor_panel" | "monitor_housing"
+//       | "monitor_crt" | "monitor_knobs" | "case_body" | "case_bottom"
+//       | "case_drives" | "mc_panel_white" | "mc_panel_black"
+//       | "mc_case_white" | "mc_case_black"
 // ============================================================================
 
 part = "assembly";
 
-scale_div = 4.5;                 // Massstab 1:scale_div
-function S(mm) = mm / scale_div; // Originalmass -> Modellmass
+scale_div = 4;
+function S(mm) = mm / scale_div;
 
 // ---------------------------------------------------------------- Display ---
 lcd_pcb_w    = 77.2;   // Platine lange Seite
 lcd_pcb_h    = 42.7;   // Platine kurze Seite
+lcd_aa_w     = 48.96;  // Active Area
+lcd_aa_h     = 36.72;
 lcd_aa_dx    = 0;      // Versatz Active-Area-Mitte zu Platinenmitte, X (+ = rechts, von vorn)
-lcd_aa_dy    = 0;      // Versatz Active-Area-Mitte zu Platinenmitte, Z (+ = oben)
+lcd_aa_dy    = 0;      // dto. Z (+ = oben)
 lcd_front_th = 4.2;    // Glasvorderseite bis Platinenrueckseite
-lcd_clear    = 0.3;    // Spiel um die Platine
+lcd_clear    = 0.3;
 
-// ---------------------------------------------------------------- Monitor ---
-M_W   = S(380);
-M_H   = S(280);
-M_D   = S(350);
-// Verjuengung nach hinten: an Fotos angenaehert (keine Originalzeichnung)
-M_FD  = S(120);        // gerader vorderer Teil
-M_BW  = M_W * 0.72;    // Breite hinten
-M_BH  = M_H * 0.80;    // Hoehe hinten
-// Bildfenster = sichtbare Flaeche einer 11.5"-Roehre 4:3 (234 x 175 mm)
-win_w = S(234);
-win_h = S(175);
-scr_z = M_H * 0.60;    // Hoehe Bildmitte (nach Foto)
+// ------------------------------------------------- Monitor (Original-mm) ----
+R_MW = 380; R_MH = 280; R_MD = 350;
+R_side   = 42;    // Rahmenbreite links/rechts
+R_top    = 25;    // Rahmen oben
+R_bot    = 42;    // Rahmen unten
+R_crt_w  = 242;   // dunkle Bildroehrenflaeche
+R_crt_h  = 190;
+R_crt_dx = -19.5; // Mitte Bildroehre zu Mitte Rahmenausschnitt
+R_crt_r  = 20;
+R_strip  = 36;    // Bedienstreifen rechts
+R_knob_d = 14.6;
+R_knob_z = [0.9, -20.8, -42.6];  // Regler, Z zur Ausschnittmitte
+R_badge_z = 74;
+R_corner = 30;    // Eckradius Rahmen
+R_FD     = 120;   // gerader Teil des Gehaeuses (Verjuengung nach Foto angenaehert)
+
+M_W = S(R_MW); M_H = S(R_MH); M_D = S(R_MD);
+op_w = S(R_MW - 2*R_side);
+op_h = S(R_MH - R_top - R_bot);
+op_z = S(R_bot) + op_h/2;
+crt_w = S(R_crt_w); crt_h = S(R_crt_h);
+crt_x = S(R_crt_dx); crt_z = op_z;
+M_BW = M_W * 0.72;
+M_BH = M_H * 0.80;
 
 wall    = 1.6;
-hood    = 1.5;         // Gehaeuserand steht vor der Frontplatte
-plate   = 2.0;         // Frontplattenstaerke
-skirt   = 1.2;
+bevel   = 2.5;          // Fase am Rahmenausschnitt
+rec_d   = 5;            // Tiefe Ausschnitt bis Panel
+panel_t = 2;
+ledge   = 1.5;          // Panel-Auflage im Rahmen
 fit     = 0.15;
-m_r     = 2.5;
+lip_d   = 4;
+lip_th  = 1.2;
 cable_d = 8;
 cable_y = M_D * 0.6;
+bez_d   = rec_d + panel_t + lcd_front_th;   // Rahmen endet an Platinenrueckseite
 
-// ------------------------------------------------------------------ Case ----
-C_W  = S(500);
-C_H  = S(140);
-C_D  = S(410);
-c_wall    = 1.8;
-c_r       = 1.0;
-bottom_th = 2;
-mon_y     = S(10);     // Monitorfront hinter Casefront
-bay_w     = S(146);    // 5.25"-Schacht volle Hoehe
-bay_h     = S(82.5);
-screw_d     = 2.0;     // Kernloch M2.5 Blechschraube
-screw_clear = 2.8;
-boss_d      = 6;
-usb_w = 12; usb_h = 7; usb_x = -30; usb_z = 7;   // USB-Ausschnitt hinten
+// ---------------------------------------------------- Case (Original-mm) ----
+C_W = S(500); C_H = S(140); C_D = S(410);
+c_wall = 1.8; c_r = 1; bottom_th = 2;
+mon_y  = S(10);
+bay_w = S(146); bay_h = S(82.5);   // 5.25" volle Hoehe
+bay_right = S(25); bay_top = S(22);
+ins_t = 1.0;                       // Tiefe schwarze Laufwerkseinsaetze
+screw_d = 2.0; screw_clear = 2.8; boss_d = 6;
+usb_w = 12; usb_h = 7; usb_x = -30; usb_z = 7;
 
 $fn = 48;
 e = 0.01;
 
-// --------------------------------------------------------------- Checks -----
-function win_x() = lcd_aa_dx;   // Platine mittig, Fenster folgt der Active Area
-pcb_x = 0;
-pcb_z = scr_z - lcd_aa_dy;
+// -------------------------------------------------------------- Checks ------
+aa_x  = crt_x;                     // Bild mittig in der Bildroehre
+pcb_x = aa_x - lcd_aa_dx;
+pcb_z = crt_z - lcd_aa_dy;
 pw = lcd_pcb_w + 2*lcd_clear;
 ph = lcd_pcb_h + 2*lcd_clear;
-in_w = M_W - 2*wall - 2*fit - 2*skirt;
-assert(pw <= in_w, str("Platine zu breit fuer Monitor: ", pw, " > ", in_w));
-assert(pcb_z + ph/2 <= M_H - wall - fit - skirt, "Platine stoesst oben an Frontplatte");
+lip_in_w = M_W - 2*wall - 2*fit - 2*lip_th;
+lip_in_h = M_H - 2*wall - 2*fit - 2*lip_th;
+assert(abs(pcb_x) + pw/2 <= lip_in_w/2, str("Platine passt seitlich nicht: |", pcb_x, "| + ", pw/2, " > ", lip_in_w/2));
+assert(pcb_z + ph/2 <= M_H/2 + lip_in_h/2 && pcb_z - ph/2 >= M_H/2 - lip_in_h/2, "Platine passt vertikal nicht");
+assert(lcd_aa_w < crt_w && lcd_aa_h < crt_h, "Active Area groesser als Bildroehre");
 
-// ============================================================== Helpers =====
+// ============================================================= Helpers ======
 module rrect(w, h, r) { translate([-w/2, 0]) offset(r) offset(-r) square([w, h]); }
 module slab(w, h, d, r, y0 = 0, z0 = 0) {
     translate([0, y0 + d, z0]) rotate([90, 0, 0]) linear_extrude(d) rrect(w, h, max(r, e));
 }
-module xz_box(w, h, d, x, z, y0) { translate([x - w/2, y0, z - h/2]) cube([w, d, h]); }
-module xz_rbox(w, h, d, x, z, y0, r) { translate([x, 0, 0]) slab(w, h, d, r, y0, z - h/2); }
+module cbox(w, h, d, x, z, y0, r = e) { translate([x, 0, 0]) slab(w, h, d, r, y0, z - h/2); }
 
-// =================================================== Monitor housing ========
+// ============================================================ Monitor =======
+module monitor_bezel() {
+    pnl_w = op_w + 2*ledge + 2*fit;
+    pnl_h = op_h + 2*ledge + 2*fit;
+    difference() {
+        slab(M_W, M_H, bez_d, S(R_corner));
+        // Fase + Ausschnitt
+        hull() {
+            cbox(op_w + 2*bevel, op_h + 2*bevel, e, 0, op_z, -e, 3);
+            cbox(op_w, op_h, e, 0, op_z, bevel, 1.5);
+        }
+        cbox(op_w, op_h, rec_d + 1, 0, op_z, 0, 1.5);
+        // Panel-Tasche
+        cbox(pnl_w, pnl_h, panel_t + 1, 0, op_z, rec_d, 1);
+        // Innenraum hinter dem Panel
+        slab(M_W - 2*wall, M_H - 2*wall, bez_d, S(R_corner) - wall, y0 = rec_d + panel_t, z0 = wall);
+    }
+}
+
+module crt_shape(grow, d, y0) {
+    cbox(crt_w + 2*grow, crt_h + 2*grow, d, crt_x, crt_z, y0, S(R_crt_r) + grow);
+}
+crt_step = 1.2;   // vorderer Teil Bildroehre, dahinter 1 mm breiter Kragen
+
+module monitor_panel() {
+    kx = op_w/2 - S(R_strip)/2;
+    difference() {
+        cbox(op_w + 2*ledge, op_h + 2*ledge, panel_t, 0, op_z, rec_d, 1);
+        // Aufnahme Bildroehre (gestuft)
+        crt_shape(0, crt_step + e, rec_d - e);
+        crt_shape(1, panel_t, rec_d + crt_step);
+        // Trennfuge Bedienstreifen
+        cbox(0.6, op_h + 2*ledge + 1, 0.5, op_w/2 - S(R_strip), op_z, rec_d - e);
+        // Reglerbohrungen
+        for (z = R_knob_z)
+            translate([kx, rec_d - 1, op_z + S(z)]) rotate([-90, 0, 0]) cylinder(d = S(R_knob_d) + 0.2, h = panel_t + 2);
+        // Typenschild + Kontrollleuchte (vertieft)
+        cbox(3.5, 4, 0.5, kx, op_z + S(R_badge_z), rec_d - e);
+        translate([kx, rec_d - e, op_z + S(18.5)]) rotate([-90, 0, 0]) cylinder(d = 1.2, h = 0.4);
+    }
+}
+
+module monitor_crt() {      // schwarz
+    difference() {
+        union() {
+            crt_shape(-0.1, crt_step, rec_d);
+            crt_shape(0.9, panel_t - crt_step, rec_d + crt_step);
+        }
+        // Bildfenster mit Fase
+        hull() {
+            cbox(lcd_aa_w + 0.4 + 1.2, lcd_aa_h + 0.4 + 1.2, e, aa_x, crt_z, rec_d - e, 1);
+            cbox(lcd_aa_w + 0.4, lcd_aa_h + 0.4, e, aa_x, crt_z, rec_d + 0.6, 0.5);
+        }
+        cbox(lcd_aa_w + 0.4, lcd_aa_h + 0.4, panel_t + 1, aa_x, crt_z, rec_d, 0.5);
+    }
+}
+
+knob_len = panel_t + 1.2;
+module knob() {                       // schwarz, Achse entlang Z
+    cylinder(d = S(R_knob_d) - 0.05, h = knob_len);
+    translate([0, 0, knob_len - 0.4]) cylinder(d1 = S(R_knob_d) - 0.05, d2 = S(R_knob_d) - 0.8, h = 0.4);
+}
+module monitor_knobs_inplace() {
+    kx = op_w/2 - S(R_strip)/2;
+    for (z = R_knob_z)
+        translate([kx, rec_d + panel_t, op_z + S(z)]) rotate([90, 0, 0]) knob();
+}
+
 module mon_outer() {
     hull() {
-        slab(M_W, M_H, M_FD, m_r);
-        slab(M_BW, M_BH, e, m_r, y0 = M_D - e);
+        slab(M_W, M_H, S(R_FD), S(R_corner), y0 = bez_d);
+        slab(M_BW, M_BH, e, S(R_corner) * 0.6, y0 = M_D - e);
     }
 }
 module mon_inner() {
     hull() {
-        slab(M_W - 2*wall, M_H - 2*wall, M_FD + 1, m_r/2, y0 = -1, z0 = wall);
-        slab(M_BW - 2*wall, M_BH - 2*wall, e, m_r/2, y0 = M_D - wall, z0 = wall);
+        slab(M_W - 2*wall, M_H - 2*wall, S(R_FD), S(R_corner) - wall, y0 = bez_d - 1, z0 = wall);
+        slab(M_BW - 2*wall, M_BH - 2*wall, e, S(R_corner) * 0.6 - wall, y0 = M_D - wall, z0 = wall);
     }
 }
 
-ledge_y = hood + plate + lcd_front_th;   // Auflage Platinenrueckseite
-
 module monitor_housing() {
     top_in = M_H - wall;
-    t_lo = pcb_z + ph/2 - 2.5;           // Auflage oben ueberdeckt 2.5 mm Platine
-    b_hi = pcb_z - ph/2 + 2.5;           // Auflage unten
+    t_lo = pcb_z + ph/2 - 2.5;
+    b_hi = pcb_z - ph/2 + 2.5;
     difference() {
         union() {
             difference() { mon_outer(); mon_inner(); }
-            // Auflagen fuer die Platinenrueckseite (45-Grad-Rampen, stuetzfrei)
+            // Steckrand in den Rahmen
+            difference() {
+                slab(M_W - 2*wall - 2*fit, M_H - 2*wall - 2*fit, lip_d + e, S(R_corner) - wall,
+                     y0 = bez_d - lip_d, z0 = wall + fit);
+                slab(lip_in_w, lip_in_h, lip_d + 1, S(R_corner) - wall - lip_th,
+                     y0 = bez_d - lip_d - 0.5, z0 = wall + fit + lip_th);
+            }
+            // Andruckrampen auf die Platinenrueckseite (45 Grad, stuetzfrei)
             intersection() {
                 mon_outer();
                 union() {
                     hull() {
-                        xz_box(30, top_in - t_lo, e, pcb_x, (top_in + t_lo)/2, ledge_y);
-                        xz_box(30, 0.5, e, pcb_x, top_in - 0.25, ledge_y + top_in - t_lo);
+                        cbox(30, top_in - t_lo, e, pcb_x, (top_in + t_lo)/2, bez_d);
+                        cbox(30, 0.5, e, pcb_x, top_in - 0.25, bez_d + top_in - t_lo);
                     }
                     hull() {
-                        xz_box(30, b_hi - wall, e, pcb_x, (b_hi + wall)/2, ledge_y);
-                        xz_box(30, 0.5, e, pcb_x, wall + 0.25, ledge_y + b_hi - wall);
+                        cbox(30, b_hi - wall, e, pcb_x, (b_hi + wall)/2, bez_d);
+                        cbox(30, 0.5, e, pcb_x, wall + 0.25, bez_d + b_hi - wall);
                     }
                 }
             }
         }
-        // Kabeldurchfuehrung unten
         translate([0, cable_y, -1]) cylinder(d = cable_d, h = wall + 2);
-        // Lueftungsschlitze oben hinten
         for (i = [0:5])
-            translate([-M_BW/3, M_FD + 6 + i*4.5, wall + 5]) cube([2*M_BW/3, 1.6, M_H]);
+            translate([-M_BW/3, bez_d + S(R_FD) + 6 + i*4.5, wall + 5]) cube([2*M_BW/3, 1.6, M_H]);
     }
 }
 
-// ===================================================== Monitor front ========
-module monitor_front() {
-    fw = M_W - 2*wall - 2*fit;
-    fh = M_H - 2*wall - 2*fit;
-    fz = wall + fit;
-    kx = (win_x() + win_w/2 + fw/2) / 2;   // Mitte rechter Bedienstreifen
-    difference() {
-        union() {
-            slab(fw, fh, plate, m_r/2, y0 = hood, z0 = fz);
-            // Schuerze: Klemmsitz im Gehaeuse, fuehrt die Platine seitlich
-            difference() {
-                slab(fw, fh, plate + lcd_front_th, m_r/2, y0 = hood, z0 = fz);
-                slab(fw - 2*skirt, fh - 2*skirt, 20, m_r/4, y0 = hood + 1, z0 = fz + skirt);
-            }
-            // Fuehrungsleisten ober-/unterhalb der Platine
-            for (sz = [-1, 1])
-                xz_box(30, 1.2, lcd_front_th, pcb_x, pcb_z + sz*(ph/2 + 0.6), hood + plate - e);
-        }
-        // Bildfenster mit 45-Grad-Fase
-        hull() {
-            xz_rbox(win_w + 3, win_h + 3, e, win_x(), scr_z, hood - e, 2.5);
-            xz_rbox(win_w, win_h, e, win_x(), scr_z, hood + 1.5, 1);
-        }
-        xz_rbox(win_w, win_h, plate + 1, win_x(), scr_z, hood, 1);
-        // Typenschild + 3 Regler im rechten Bedienstreifen (vertieft)
-        xz_box(6, 3.5, 0.6, kx, scr_z + win_h/2 - 3, hood - e);
-        for (i = [0:2])
-            translate([kx, hood - e, scr_z + 4 - i*7]) rotate([-90, 0, 0])
-                difference() { cylinder(d = 5, h = 0.7); cylinder(d = 3.4, h = 2); }
-    }
-}
-
-// ============================================================= Case body ====
+// =============================================================== Case =======
 boss_pos = [for (sx = [-1, 1], sy = [0, 1])
             [sx * (C_W/2 - c_wall - boss_d/2 + 0.5),
              sy ? C_D - c_wall - boss_d/2 + 0.5 : c_wall + boss_d/2 - 0.5]];
+
+function bay_x(i) = C_W/2 - bay_right - bay_w - i*(bay_w + 0.6);
+bay_z = C_H - bay_top - bay_h;
 
 module case_shell() {
     translate([-C_W/2, 0, 0])
@@ -184,33 +237,34 @@ module case_body() {
                 translate([-C_W/2 + c_wall, c_wall, -1])
                     cube([C_W - 2*c_wall, C_D - 2*c_wall, C_H - c_wall + 1]);
             }
-            for (p = boss_pos)
-                translate([p[0], p[1], bottom_th]) cylinder(d = boss_d, h = C_H - bottom_th);
+            for (p = boss_pos) translate([p[0], p[1], bottom_th]) cylinder(d = boss_d, h = C_H - bottom_th);
         }
         for (p = boss_pos) translate([p[0], p[1], -1]) cylinder(d = screw_d, h = C_H - 1.5);
-        // Kabel zum Monitor
         translate([0, mon_y + cable_y, C_H - c_wall - 1]) cylinder(d = cable_d, h = c_wall + 2);
-        // USB hinten
         translate([usb_x - usb_w/2, C_D - c_wall - 1, usb_z - usb_h/2]) cube([usb_w, c_wall + 2, usb_h]);
-
-        // ---- Front ----
         // Fuge Deckel / Frontblende
-        translate([-C_W/2 + 1.2, -e, C_H - 1.7]) cube([C_W - 2.4, 0.5, 0.5]);
-        // zwei 5.25"-Schaechte rechts
-        for (i = [0, 1]) {
-            bx = C_W/2 - S(20) - bay_w - i*(bay_w + 1);
-            bz = C_H - S(22) - bay_h;
-            translate([bx, -e, bz]) cube([bay_w, 1, bay_h]);
-            translate([bx + (bay_w - S(110))/2, -e, bz + bay_h*0.55 - 0.45]) cube([S(110), 1.8, 0.9]);
-            translate([bx + bay_w/2 - 1.5, -e, bz + bay_h*0.55 + 1]) cube([3, 1.6, 5]);
-        }
-        // Typenschild links oben
-        translate([-C_W/2 + S(60), -e, C_H - S(22) - S(25)]) cube([S(60), 0.5, S(25)]);
-        // Lueftungsgitter links unten (durchgehend)
-        for (i = [0:9])
-            translate([-C_W/2 + S(40) + i*2.2, -1, S(15)]) cube([1.2, c_wall + 2, S(45)]);
+        translate([-C_W/2 + 1.2, -e, C_H - S(12)]) cube([C_W - 2.4, 0.4, 0.4]);
+        // Taschen fuer schwarze Laufwerkseinsaetze
+        for (i = [0, 1]) translate([bay_x(i) - 0.1, -e, bay_z - 0.1]) cube([bay_w + 0.2, ins_t + e, bay_h + 0.2]);
+        // Typenschild links unten
+        translate([-C_W/2 + S(49), -e, S(15)]) cube([S(33), 0.4, S(15)]);
+        // Lueftungsschlitze (durchgehend)
+        for (x = [S(147) : 2 : S(193)])
+            translate([-C_W/2 + x, -1, S(20)]) cube([1, c_wall + 2, S(30)]);
         // Netzschalter rechte Seite hinten
-        translate([C_W/2 - 0.6, C_D - S(60), C_H/2 - 3]) cube([1, 4, 6]);
+        translate([C_W/2 - 0.5, C_D - S(60), C_H/2 - 3]) cube([1, 4, 6]);
+    }
+}
+
+module case_drives_inplace() {   // schwarz
+    for (i = [0, 1]) translate([bay_x(i), 0, bay_z]) difference() {
+        union() {
+            translate([0, 0, 0]) cube([bay_w, ins_t, bay_h]);
+            // Verriegelungshebel (erhaben)
+            translate([bay_w/2 - S(6), -0.6, bay_h*0.5]) cube([S(12), 0.6 + e, S(30)]);
+        }
+        // Diskettenschlitz
+        translate([(bay_w - S(110))/2, -e, bay_h*0.5 - S(5)/2 - 1.5]) cube([S(110), 0.6, S(5)]);
     }
 }
 
@@ -225,19 +279,38 @@ module case_bottom() {
     }
 }
 
-// ============================================================ Assembly ======
+// =========================================================== Ausgabe ========
+WHITE = "WhiteSmoke"; BLACK = [0.12, 0.12, 0.12];
+
 module assembly() {
-    color("Beige") case_body();
-    color("Tan") case_bottom();
+    color(WHITE) case_body();
+    color(WHITE) case_bottom();
+    color(BLACK) case_drives_inplace();
     translate([0, mon_y, C_H + e]) {
-        color("Beige") monitor_housing();
-        color("Ivory") monitor_front();
-        color("Black") xz_box(win_w + 2, win_h + 2, 2, win_x(), scr_z, hood + plate);
+        color(WHITE) monitor_housing();
+        color(WHITE) monitor_bezel();
+        color(WHITE) monitor_panel();
+        color(BLACK) monitor_crt();
+        color(BLACK) monitor_knobs_inplace();
+        color([0.2, 0.25, 0.3]) cbox(lcd_aa_w, lcd_aa_h, 0.5, aa_x, crt_z, rec_d + panel_t);
     }
 }
 
-if (part == "assembly")             assembly();
-else if (part == "monitor_front")   translate([0, 0, -hood]) rotate([90, 0, 0]) monitor_front();
+module face_down(y0) { translate([0, 0, -y0]) rotate([90, 0, 0]) children(); }
+module lid_down()    { translate([0, 0, C_H]) rotate([180, 0, 0]) children(); }
+
+if      (part == "assembly")        assembly();
+// einzeln druckbare Teile
+else if (part == "monitor_bezel")   face_down(0) monitor_bezel();
+else if (part == "monitor_panel")   face_down(rec_d) monitor_panel();
+else if (part == "monitor_crt")     face_down(rec_d) monitor_crt();
 else if (part == "monitor_housing") translate([0, 0, M_D]) rotate([-90, 0, 0]) monitor_housing();
-else if (part == "case_body")       translate([0, 0, C_H]) rotate([180, 0, 0]) case_body();
+else if (part == "monitor_knobs")   for (i = [0:2]) translate([i*6, 0, 0]) knob();
+else if (part == "case_body")       lid_down() case_body();
 else if (part == "case_bottom")     case_bottom();
+else if (part == "case_drives")     translate([0, 0, ins_t]) rotate([-90, 0, 0]) case_drives_inplace();
+// Mehrfarbdruck: Paare mit identischen Koordinaten
+else if (part == "mc_panel_white")  face_down(rec_d) monitor_panel();
+else if (part == "mc_panel_black")  face_down(rec_d) monitor_crt();
+else if (part == "mc_case_white")   lid_down() case_body();
+else if (part == "mc_case_black")   lid_down() case_drives_inplace();
