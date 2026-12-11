@@ -21,10 +21,10 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v2
+      uses: actions/checkout@v4
 
     - name: Set up Python
-      uses: actions/setup-python@v2
+      uses: actions/setup-python@v5
       with:
         python-version: '3.x'  # Set the desired Python version
 
@@ -38,7 +38,7 @@ jobs:
         platformio run
 
 #    - name: Upload artifacts
-#      uses: actions/upload-artifact@v2
+#      uses: actions/upload-artifact@v4
 #      with:
 #        name: firmware  # Set the name of the artifact directory
 #        path: .pio/build/<environment_name>  # Replace <environment_name> with your PlatformIO environment name

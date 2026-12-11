@@ -284,28 +284,41 @@ String map_command_value(String command_name, String value){
 
 // Callback function
 void callback(char* topic, byte* payload, unsigned int length) {
-  payload[length] = '\0';
   String topic_path = String(topic);
   topic_path.toLowerCase();//in case we recieve DC_OUTPUT_ON instead of the expected dc_output_on
   
   Serial.print("MQTT Message arrived on topic: ");
   Serial.print(topic);
   Serial.print(" Payload: ");
-  String strPayload = String((char * ) payload);
+  // payload is not null terminated, copy exactly 'length' bytes
+  String strPayload;
+  strPayload.reserve(length);
+  for (unsigned int i = 0; i < length; i++){
+    strPayload += (char)payload[i];
+  }
   Serial.println(strPayload);
   
   bt_command_t command;
   command.prefix = 0x01;
   command.field_update_cmd = 0x06;
 
+  bool commandFound = false;
   for (int i=0; i< sizeof(bluetti_device_command)/sizeof(device_field_data_t); i++){
-      if (topic_path.indexOf(map_field_name(bluetti_device_command[i].f_name)) > -1){
+      String current_name = map_field_name(bluetti_device_command[i].f_name);
+      if (topic_path.endsWith("/" + current_name)){
             command.page = bluetti_device_command[i].f_page;
             command.offset = bluetti_device_command[i].f_offset;
-            
-			      String current_name = map_field_name(bluetti_device_command[i].f_name);
             strPayload = map_command_value(current_name,strPayload);
+            commandFound = true;
+            break;
     }
+  }
+
+  if (!commandFound){
+    // never send a write command with undefined page/offset to the device
+    Serial.println(F("[MQTT] unknown command topic, ignored"));
+    AddtoMsgView(String(millis()) + ": unknown command topic ignored: " + topic_path);
+    return;
   }
   Serial.print(" Payload - switched: ");
   Serial.println(strPayload);
@@ -340,12 +353,8 @@ void publishTopic(enum field_names field_name, String value){
   
   //sometimes we get empty values / wrong vales - all the time device_type is empty
   if (map_field_name(field_name) == "device_type" && value.length() < 3){
-
-    //Serial.println(F("[MQTT] Error while publishTopic! 'device_type' can't be empty, reboot device)"));
+    Serial.println(F("[MQTT] Error while publishTopic! 'device_type' can't be empty, reboot device"));
     ESP.restart();
-    Serial.println(F("[MQTT] Error while publishTopic! 'device_type' can't be empty, restarting BlueTooth Stack)"));
-   // btResetStack();
-   
   } 
   
   sprintf(publishTopicBuf, "bluetti/%s/state/%s", settings.bluetti_device_id, map_field_name(field_name).c_str() ); 
@@ -355,15 +364,16 @@ void publishTopic(enum field_names field_name, String value){
       Serial.println("[MQTT] No MQTT server specified!");
     #endif
   }else{
-    lastMQTTMessage = millis();
     if (!client.publish(publishTopicBuf, value.c_str() )){
       publishErrorCount++;
       #ifdef DEBUG
-        Serial.println("[MQTT] Publish error: " + String(lastMQTTMessage) + ": publish ERROR! " + map_field_name(field_name) + " -> " + value);
+        Serial.println("[MQTT] Publish error: " + String(millis()) + ": publish ERROR! " + map_field_name(field_name) + " -> " + value);
       #endif
-      AddtoMsgView(String(lastMQTTMessage) + ": publish ERROR! " + map_field_name(field_name) + " -> " + value);
+      AddtoMsgView(String(millis()) + ": publish ERROR! " + map_field_name(field_name) + " -> " + value);
     }
     else{
+      // only successful publishes count for the reboot watchdog
+      lastMQTTMessage = millis();
       #ifdef DEBUG
         Serial.println("[MQTT] Last Message: " + String(lastMQTTMessage) + ": " + map_field_name(field_name) + " -> " + value);
       #endif
@@ -385,8 +395,9 @@ void publishDeviceState(){
   #endif
   if (!client.publish(publishTopicBuf, value.c_str() )){
     publishErrorCount++;
+  } else {
+    lastMQTTMessage = millis();
   }
-  lastMQTTMessage = millis();
   previousDeviceStatePublish = millis();
  
 }
@@ -402,8 +413,9 @@ void publishDeviceStateStatus(){
   #endif
   if (!client.publish(publishTopicBuf, value.c_str() )){
     publishErrorCount++;
+  } else {
+    lastMQTTMessage = millis();
   }
-  lastMQTTMessage = millis();
   previousDeviceStateStatusPublish = millis();
  
 }
@@ -420,14 +432,14 @@ void initMQTT(){
     Serial.print("[MQTT] Connecting to MQTT at: ");
     Serial.print(settings.mqtt_server);
     Serial.print(":");
-    Serial.println(F(settings.mqtt_port));
+    Serial.println(settings.mqtt_port);
     
     client.setServer(settings.mqtt_server, atoi(settings.mqtt_port));
     client.setCallback(callback);
 
     bool connect_result;
     const char connect_id[] = "Bluetti_ESP32";
-    if (settings.mqtt_username) {
+    if (strlen(settings.mqtt_username) > 0) {
         connect_result = client.connect(connect_id, settings.mqtt_username, settings.mqtt_password);
     } else {
         connect_result = client.connect(connect_id);
@@ -436,6 +448,10 @@ void initMQTT(){
     if (connect_result) {
         
       Serial.println(F("[MQTT] Connected to MQTT Server... "));
+      lastMQTTMessage = millis();
+      #ifdef DISPLAYSSD1306
+        disp_setMqttStatus(true);
+      #endif
 
       // subscribe to topics for commands
       for (int i=0; i< sizeof(bluetti_device_command)/sizeof(device_field_data_t); i++){
@@ -466,7 +482,7 @@ void handleMQTT(){
     if ((millis() - previousDeviceStateStatusPublish) > (DEVICE_STATE_STATUS_UPDATE * 60000)){ 
       publishDeviceStateStatus();
     }
-    if (!isMQTTconnected() && publishErrorCount > 5){
+    if (!isMQTTconnected()){
       if ((millis() - previousMqttReconnect) > 5000)
       {
         previousMqttReconnect = millis();
@@ -475,7 +491,7 @@ void handleMQTT(){
             disp_setMqttStatus(false);
         #endif
         client.disconnect();
-        lastMQTTMessage=0;
+        // lastMQTTMessage is kept: the reboot watchdog only fires if reconnecting fails for MAX_DISCONNECTED_TIME_UNTIL_REBOOT
         previousDeviceStatePublish=0;
         previousDeviceStateStatusPublish=0;
         publishErrorCount=0;

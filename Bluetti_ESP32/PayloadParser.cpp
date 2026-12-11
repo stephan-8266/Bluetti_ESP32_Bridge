@@ -21,7 +21,7 @@ float parse_version_field(uint8_t data[]) {
 
   uint16_t low = ((uint16_t)data[0] << 8) | (uint16_t)data[1];
   uint16_t high = ((uint16_t)data[2] << 8) | (uint16_t)data[3];
-  long val = (low) | (high << 16);
+  uint32_t val = (uint32_t)low | ((uint32_t)high << 16);
 
   return (float)val / 100;
 }
@@ -38,6 +38,7 @@ uint64_t parse_serial_field(uint8_t data[]) {
   return sn;
 }
 
+// data must be null terminated (see parse_bluetooth_data)
 String parse_string_field(uint8_t data[]) {
   return String((char*)data);
 }
@@ -74,15 +75,18 @@ void parse_bluetooth_data(uint8_t page, uint8_t offset, uint8_t* pData, size_t l
               ((2* ((int)bluetti_device_state[i].f_offset - (int)offset + bluetti_device_state[i].f_size)) + HEADER_SIZE) <= length
             ){
     
-                uint8_t data_start = (2* ((int)bluetti_device_state[i].f_offset - (int)offset)) + HEADER_SIZE;
-                uint8_t data_end = (data_start + 2 * bluetti_device_state[i].f_size);
-                uint8_t data_payload_field[data_end - data_start];
+                int data_start = (2* ((int)bluetti_device_state[i].f_offset - (int)offset)) + HEADER_SIZE;
+                int data_end = (data_start + 2 * bluetti_device_state[i].f_size);
+                // +1 for a terminating zero, needed by parse_string_field
+                uint8_t data_payload_field[data_end - data_start + 1];
                 
+                // pData[0..2] = address, function, byte count -> field data starts at pData[data_start - 1]
                 int p_index = 0;
-                for (int i=data_start; i<= data_end; i++){
-                      data_payload_field[p_index] = pData[i-1];
+                for (int j=data_start; j< data_end; j++){
+                      data_payload_field[p_index] = pData[j-1];
                       p_index++;
                 }
+                data_payload_field[p_index] = 0;
 
                 switch (bluetti_device_state[i].f_type){
                  
@@ -99,8 +103,8 @@ void parse_bluetooth_data(uint8_t page, uint8_t offset, uint8_t* pData, size_t l
                     break;
     
                   case SN_FIELD:  
-                    char sn[16];
-                    sprintf(sn, "%lld", parse_serial_field(data_payload_field));
+                    char sn[24];   // uint64 has up to 20 digits
+                    snprintf(sn, sizeof(sn), "%llu", parse_serial_field(data_payload_field));
                     publishTopic(bluetti_device_state[i].f_name, String(sn));
                     break;
     
