@@ -22,6 +22,12 @@ bool msgViewerDetails = false;
 bool shouldSaveConfig = false;
 int wifiReconnectCounter = 0;
 
+// reboot / reset are requested by the web server and executed in the main loop,
+// blocking calls are not allowed inside the async web server callbacks
+volatile bool rebootRequested = false;
+volatile bool resetRequested = false;
+volatile unsigned long webRequestTime = 0;
+
 char mqtt_server[40] = "127.0.0.1";
 char mqtt_port[6]  = "1883";
 char bluetti_device_id[40] = "e.g. ACXXXYYYYYYYY";
@@ -34,7 +40,6 @@ void saveConfigCallback () {
 ESPBluettiSettings wifiConfig;
 
 ESPBluettiSettings get_esp32_bluetti_settings(){
-    return wifiConfig;
     return wifiConfig;
 }
 
@@ -176,13 +181,13 @@ void initBWifi(bool resetWifi){
   });
   server.on("/rebootDevice", [](AsyncWebServerRequest *request) {
       request->send(200, "text/plain", "reboot in 2sec");
-      delay(2000);
-      ESP.restart();
+      webRequestTime = millis();
+      rebootRequested = true;
   });
   server.on("/resetConfig", [](AsyncWebServerRequest *request) {
       request->send(200, "text/plain", "reset Wifi and reboot in 2sec");
-      delay(2000);
-      initBWifi(true);
+      webRequestTime = millis();
+      resetRequested = true;
   });
   //setup web server events
   events.onConnect([](AsyncEventSourceClient *client){
@@ -193,7 +198,7 @@ void initBWifi(bool resetWifi){
   });
   server.addHandler(&events);
 
-  if (!wifiConfig.ota_username) {
+  if (strlen(wifiConfig.ota_username) == 0) {
     ElegantOTA.begin(&server);
   } else {
     ElegantOTA.begin(&server, wifiConfig.ota_username, wifiConfig.ota_password);
@@ -205,6 +210,19 @@ void initBWifi(bool resetWifi){
 }
 
 void handleWebserver() {
+
+  // execute reboot / reset requested via web UI, 2 s later so the response is delivered
+  if ((rebootRequested || resetRequested) && (millis() - webRequestTime) > 2000) {
+    if (resetRequested) {
+      Serial.println(F("reset Wifi and settings, reboot"));
+      WiFiManager wifiManager;
+      wifiManager.resetSettings();
+      ESPBluettiSettings defaults;
+      wifiConfig = defaults;
+      eeprom_saveconfig();
+    }
+    ESP.restart();
+  }
   
   //Serial.println(F("DEBUG handleWebserver"));
   if ((millis() - lastTimeWebUpdate) > MSG_VIEWER_REFRESH_CYCLE*1000) {

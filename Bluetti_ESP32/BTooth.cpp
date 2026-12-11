@@ -5,19 +5,33 @@
 #include "BWifi.h"
 #include "display.h"
 
+#ifndef BLUETOOTH_SCAN_DURATION_IN_SECONDS
+  #define BLUETOOTH_SCAN_DURATION_IN_SECONDS 10
+#endif
+
+// The remote Bluetti service we wish to connect to.
+static BLEUUID serviceUUID("0000ff00-0000-1000-8000-00805f9b34fb");
+
+// The characteristics of Bluetti Devices
+static BLEUUID WRITE_UUID("0000ff02-0000-1000-8000-00805f9b34fb");
+static BLEUUID NOTIFY_UUID("0000ff01-0000-1000-8000-00805f9b34fb");
+
+static volatile bool doConnect = false;
+static volatile bool connected = false;
+static bool doScan = true;          // keep scanning until the Bluetti device was found
+static NimBLEAddress bluettiAddress;  // copy of the address, scan results are freed on every new scan
+static BLEClient* pClient = nullptr;  // created once and reused for every reconnect
+static BLERemoteCharacteristic* pRemoteWriteCharacteristic = nullptr;
+static BLERemoteCharacteristic* pRemoteNotifyCharacteristic = nullptr;
 
 int pollTick = 0;
 
-struct command_handle {
-  uint8_t page;
-  uint8_t offset;
-  int length;
-};
-
+// holds the last polling request, the next 0x03 response belongs to it
 QueueHandle_t commandHandleQueue;
 QueueHandle_t sendQueue;
 
-unsigned long lastBTMessage = 0;
+static volatile unsigned long lastBTMessage = 0;  // last data received from the Bluetti device
+static unsigned long lastBTPoll = 0;              // last polling request sent
 
 class MyClientCallback : public BLEClientCallbacks {
   void onConnect(BLEClient* pclient) {
@@ -57,24 +71,28 @@ class BluettiAdvertisedDeviceCallbacks: public BLEAdvertisedDeviceCallbacks {
     // We have found a device, let us now see if it contains the service we are looking for.
     if (advertisedDevice->haveServiceUUID() && advertisedDevice->isAdvertisingService(serviceUUID) && (strcmp(advertisedDevice->getName().c_str(),settings.bluetti_device_id)==0) ) {
       BLEDevice::getScan()->stop();
-      bluettiDevice = advertisedDevice;
+      bluettiAddress = advertisedDevice->getAddress();
       doConnect = true;
-      doScan = true;
     }
   } 
 };
 
+static void startScan(){
+  // non-blocking scan, the main loop keeps running while scanning
+  BLEDevice::getScan()->start(BLUETOOTH_SCAN_DURATION_IN_SECONDS, nullptr, false);
+}
+
 void initBluetooth(){
+  commandHandleQueue = xQueueCreate( 1, sizeof(bt_command_t ) );
+  sendQueue = xQueueCreate( 5, sizeof(bt_command_t) );
+
   BLEDevice::init("");
   BLEScan* pBLEScan = BLEDevice::getScan();
   pBLEScan->setAdvertisedDeviceCallbacks(new BluettiAdvertisedDeviceCallbacks());
   pBLEScan->setInterval(1349);
   pBLEScan->setWindow(449);
   pBLEScan->setActiveScan(true);
-  pBLEScan->start(5, false);
-  
-  commandHandleQueue = xQueueCreate( 5, sizeof(bt_command_t ) );
-  sendQueue = xQueueCreate( 5, sizeof(bt_command_t) );
+  startScan();
 }
 
 
@@ -102,27 +120,44 @@ static void notifyCallback(
     Serial.println();
 #endif
 
-    bt_command_t command_handle;
-    if(xQueueReceive(commandHandleQueue, &command_handle, 500)){
-      parse_bluetooth_data(command_handle.page, command_handle.offset, pData, length);
+    if (length < 2){
+      return;
     }
-   
+    lastBTMessage = millis();
+
+    if (pData[1] == 0x03){
+      // response to a polling request, never block inside the BLE callback
+      bt_command_t command_handle;
+      if(xQueueReceive(commandHandleQueue, &command_handle, 0)){
+        parse_bluetooth_data(command_handle.page, command_handle.offset, pData, length);
+      }
+    } else {
+      // e.g. 0x06 response to a write command, only logged by the parser
+      parse_bluetooth_data(0, 0, pData, length);
+    }
 }
 
-bool connectToServer() {
+static bool connectToServer() {
     Serial.print(F("[BT] Forming a connection to "));
-    Serial.println(bluettiDevice->getAddress().toString().c_str());
+    Serial.println(bluettiAddress.toString().c_str());
 
     BLEDevice::setMTU(517); // set client to request maximum MTU from server (default is 23 otherwise)
-    BLEClient*  pClient  = BLEDevice::createClient();
-    Serial.println(F("[BT] - Created client"));
+    if (pClient == nullptr){
+      pClient = BLEDevice::createClient();
+      if (pClient == nullptr){
+        Serial.println(F("[BT] Failed to create client"));
+        return false;
+      }
+      pClient->setClientCallbacks(new MyClientCallback());
+      Serial.println(F("[BT] - Created client"));
+    }
 
-    pClient->setClientCallbacks(new MyClientCallback());
-
-    // Connect to the remove BLE Server.
-    pClient->connect(bluettiDevice);  // if you pass BLEAdvertisedDevice instead of address, it will be recognized type of peer device address (public or private)
+    // Connect to the remote BLE Server, the address contains the address type (public or random)
+    if (!pClient->connect(bluettiAddress)){
+      Serial.println(F("[BT] Failed to connect to server"));
+      return false;
+    }
     Serial.println(F("[BT] - Connected to server"));
-    // pClient->setMTU(517); //set client to request maximum MTU from server (default is 23 otherwise)
   
     // Obtain a reference to the service we are after in the remote BLE server.
     BLERemoteService* pRemoteService = pClient->getService(serviceUUID);
@@ -145,7 +180,7 @@ bool connectToServer() {
     }
     Serial.println(F("[BT] - Found our Write characteristic"));
 
-        // Obtain a reference to the characteristic in the service of the remote BLE server.
+    // Obtain a reference to the characteristic in the service of the remote BLE server.
     pRemoteNotifyCharacteristic = pRemoteService->getCharacteristic(NOTIFY_UUID);
     if (pRemoteNotifyCharacteristic == nullptr) {
       Serial.print(F("[BT] Failed to find our characteristic UUID: "));
@@ -153,7 +188,7 @@ bool connectToServer() {
       pClient->disconnect();
       return false;
     }
-    Serial.println(F("[BT] - Found our Write characteristic"));
+    Serial.println(F("[BT] - Found our Notify characteristic"));
 
     // Read the value of the characteristic.
     if(pRemoteWriteCharacteristic->canRead()) {
@@ -164,7 +199,11 @@ bool connectToServer() {
 
     if(pRemoteNotifyCharacteristic->canNotify())
       pRemoteNotifyCharacteristic->registerForNotify(notifyCallback);
-      //pRemoteCharacteristic->subscribe(true, notifyCallback); // Second argument is your notify callback
+
+    // drop requests left over from a previous connection
+    xQueueReset(commandHandleQueue);
+    xQueueReset(sendQueue);
+    lastBTMessage = millis();
     connected = true;
      #ifdef RELAISMODE
       #ifdef DEBUG
@@ -199,18 +238,20 @@ void handleBTCommandQueue(){
 
 void sendBTCommand(bt_command_t command){
     bt_command_t cmd = command;
-    xQueueSend(sendQueue, &cmd, 0);
+    if (xQueueSend(sendQueue, &cmd, 0) != pdTRUE){
+      Serial.println(F("[BT] send queue full, command dropped"));
+    }
 }
 
 void handleBluetooth(){
 
   if (doConnect == true) {
+    doConnect = false;
     if (connectToServer()) {
       Serial.println(F("We are now connected to the Bluetti BLE Server."));
     } else {
-      Serial.println(F("We have failed to connect to the server; there is nothing more we will do."));
+      Serial.println(F("We have failed to connect to the server, scanning again."));
     }
-    doConnect = false;
   }
 
   if ((millis() - lastBTMessage) > (MAX_DISCONNECTED_TIME_UNTIL_REBOOT * 60000)){ 
@@ -225,7 +266,7 @@ void handleBluetooth(){
   if (connected) {
 
     // poll for device state
-    if ( millis() - lastBTMessage > BLUETOOTH_QUERY_MESSAGE_DELAY){
+    if ( millis() - lastBTPoll > BLUETOOTH_QUERY_MESSAGE_DELAY){
 
        bt_command_t command;
        command.prefix = 0x01;
@@ -235,8 +276,11 @@ void handleBluetooth(){
        command.len = (uint16_t) bluetti_polling_command[pollTick].f_size << 8;
        command.check_sum = modbus_crc((uint8_t*)&command,6);
 
-       xQueueSend(commandHandleQueue, &command, portMAX_DELAY);
-       xQueueSend(sendQueue, &command, portMAX_DELAY);
+       // the newest request replaces an unanswered one, never blocks
+       xQueueOverwrite(commandHandleQueue, &command);
+       if (xQueueSend(sendQueue, &command, 0) != pdTRUE){
+         Serial.println(F("[BT] send queue full, polling request dropped"));
+       }
 
        if (pollTick == sizeof(bluetti_polling_command)/sizeof(device_field_data_t)-1 ){
            pollTick = 0;
@@ -244,13 +288,13 @@ void handleBluetooth(){
            pollTick++;
        }
             
-      lastBTMessage = millis();
+      lastBTPoll = millis();
     }
 
     handleBTCommandQueue();
     
-  }else if(doScan){
-    BLEDevice::getScan()->start(0);
+  }else if(doScan && !doConnect && !BLEDevice::getScan()->isScanning()){
+    startScan();
   }
 }
 
@@ -267,5 +311,3 @@ bool isBTconnected(){
 unsigned long getLastBTMessageTime(){
     return lastBTMessage;
 }
-
-
